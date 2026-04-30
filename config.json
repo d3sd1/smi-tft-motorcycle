@@ -1,0 +1,164 @@
+{
+    "experiment_name": "smi_tft_motorcycle",
+    "description": "Stability Margin Index estimation and precursor detection via TFT on MotoStudent telemetry",
+
+    "data": {
+        "dataset_path": "../../../../datasets/dataset_motostudent_electric/",
+        "sessions": {
+            "train": [
+                "TEST1.xlsm", "TEST2.xlsm", "TEST3.xlsm",
+                "FK1_T1.xlsm", "FK1_T2.xlsm"
+            ],
+            "val": [
+                "TEST4.xlsm", "TEST5.xlsm"
+            ],
+            "test": [
+                "FK1_T4.xlsm", "FK1_T5.xlsm", "Free_Practice_1.xlsm"
+            ]
+        },
+        "sampling_rates": {
+            "imu_hz": 200,
+            "gnss_hz": 10,
+            "can_hz": 100
+        },
+        "preprocessing": {
+            "butterworth_order": 4,
+            "accel_cutoff_hz": 50,
+            "gyro_cutoff_hz": 20,
+            "complementary_filter_alpha": 0.98
+        },
+        "smi_threshold_epsilon": 0.05,
+        "prediction_horizons_ms": [200, 400, 600, 800]
+    },
+
+    "motorcycle": {
+        "mass_kg": 180,
+        "wheelbase_m": 1.35,
+        "cg_height_m": 0.55,
+        "frontal_area_m2": 0.6,
+        "drag_coefficient": 0.7,
+        "lift_coefficient": 0.05,
+        "air_density_kg_m3": 1.225
+    },
+
+    "model": {
+        "type": "TFT",
+        "d_model": 64,
+        "n_heads": 4,
+        "lstm_layers": 1,
+        "imu_lookback_samples": 200,
+        "gnss_lookback_samples": 10,
+        "conv1d_kernel_size": 5,
+        "dropout": 0.1,
+        "input_features": {
+            "imu": ["ax", "ay", "az", "wx", "wy", "wz"],
+            "gnss": ["lat", "lon", "v_gnss", "heading"],
+            "static": ["circuit_id", "ambient_temp", "tire_compound"]
+        },
+        "output": {
+            "regression": "smi",
+            "classification_classes": ["normal", "pre_lowside", "pre_highside"],
+            "classification_horizons_ms": [200, 400, 600, 800]
+        }
+    },
+
+    "training": {
+        "optimizer": "AdamW",
+        "learning_rate": 1e-3,
+        "weight_decay": 1e-4,
+        "scheduler": "cosine_annealing_warm_restarts",
+        "scheduler_T0": 10,
+        "scheduler_Tmult": 2,
+        "batch_size": 64,
+        "max_epochs": 100,
+        "early_stopping_patience": 15,
+        "window_seconds": 2.0,
+        "window_stride_seconds": 0.1,
+        "loss_weights": {
+            "lambda_cls": 1.0,
+            "lambda_phys": 0.1
+        },
+        "class_weighting": "inverse_frequency",
+        "augmentation": {
+            "imu_noise_sigma": 0.01,
+            "gnss_jitter_samples": 2
+        }
+    },
+
+    "seeds": [42, 123, 456, 789, 1024],
+
+    "baselines": {
+        "ekf": {
+            "state_dim": 6,
+            "state_vector": ["x", "y", "v", "phi", "yaw_rate", "ax"],
+            "precursor_threshold_method": "smi_derivative",
+            "mu_estimation": "session_level"
+        },
+        "threshold": {
+            "lowside_lean_deg": 45,
+            "lowside_ay_fraction": 0.9,
+            "highside_ddphi_deg_s2": 200,
+            "highside_wz_deg_s": 50
+        },
+        "knn": {
+            "k": 5,
+            "metric": "euclidean",
+            "n_features": 12
+        },
+        "lstm": {
+            "hidden_dim": 128,
+            "num_layers": 2,
+            "bidirectional": false
+        }
+    },
+
+    "ablation_variants": [
+        "no_physics_residual",
+        "no_multirate_encoding",
+        "no_variable_selection",
+        "no_attention",
+        "no_class_weighting"
+    ],
+
+    "quantization": {
+        "method": "post_training_int8",
+        "calibration_windows": 500,
+        "target_platform": "STM32H743ZI2",
+        "target_freq_mhz": 480,
+        "target_flash_kb": 1024,
+        "target_ram_kb": 1024,
+        "mixed_precision_softmax": true,
+        "acceptable_rmse_increase_pct": 5.0,
+        "acceptable_f1_decrease_abs": 0.03
+    },
+
+    "sensitivity": {
+        "mu_perturbations": [-0.20, -0.10, 0.0, 0.10, 0.20]
+    },
+
+    "metrics": {
+        "regression": ["rmse", "mae", "r2"],
+        "classification": ["f1_macro", "precision_per_class", "recall_per_class", "mean_lead_time_ms", "false_alarm_rate_per_hour"],
+        "embedded": ["inference_latency_ms", "flash_kb", "ram_kb"]
+    },
+
+    "figures": {
+        "architecture_diagram": "figures/architecture.pdf",
+        "smi_trace": "figures/smi_trace.pdf",
+        "variable_importance": "figures/variable_importance.pdf",
+        "confusion_matrix": "figures/confusion_matrix_400ms.pdf",
+        "friction_circle": "figures/friction_circle_trajectory.pdf",
+        "attention_heatmap": "figures/attention_heatmap.pdf"
+    },
+
+    "reproducibility": {
+        "python_version": "3.13",
+        "pytorch_version": "2.6.0",
+        "cuda_version": "12.1",
+        "hardware": {
+            "gpu": "NVIDIA RTX 3060 12GB",
+            "cpu": "Intel Core i7-12700H",
+            "ram_gb": 32
+        }
+    }
+}
